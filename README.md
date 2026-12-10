@@ -10,7 +10,7 @@ balance right, compiles fraud rules that arrive as spoken English, and answers e
 | Live URL | <https://ruet-hackathon-dgp5.onrender.com> |
 | Endpoints | `GET /health`, `POST /decide` |
 | API documentation | [Swagger UI](https://ruet-hackathon-dgp5.onrender.com/docs) at `GET /docs`, [OpenAPI 3.0](https://ruet-hackathon-dgp5.onrender.com/openapi.json) at `GET /openapi.json` |
-| Team | _add team name and members_ |
+| Team | SARS |
 
 ## Run it
 
