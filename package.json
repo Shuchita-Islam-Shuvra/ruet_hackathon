@@ -1,0 +1,14 @@
+{
+  "name": "night-watch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Night Watch: the real-time rule engine of Byte City Bank (RUET CSE Fest 2K27, Mission 01)",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test",
+    "replay": "node scripts/replay.js"
+  }
+}

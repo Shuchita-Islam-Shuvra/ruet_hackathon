@@ -1,0 +1,9 @@
+.git
+node_modules
+problem_pack
+notes
+test
+scripts
+*.zip
+*.pdf
+.env
