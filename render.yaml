@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: night-watch
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: "true"
+    startCommand: node src/server.js
+    healthCheckPath: /health
+    numInstances: 1 # a night lives in the memory of one process
