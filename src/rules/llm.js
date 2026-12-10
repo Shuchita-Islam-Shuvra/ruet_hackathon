@@ -1,16 +1,27 @@
 // Optional AI fallback for rule texts the parser is not sure about.
 //
-// Works with any OpenAI-compatible chat endpoint. It is off unless LLM_API_KEY
-// is set. The answer is only accepted if it is a well-formed rule.
+// Two models can stand behind the parser, both spoken to in the OpenAI chat format:
+//   1. an AI API        on when LLM_API_KEY is set
+//   2. a local model    on when LOCAL_LLM_URL is set, e.g. Ollama
+// Both are asked at once, so a dead API costs no extra time. The API's answer is
+// preferred, then the local one. An answer only counts if it is a well-formed rule.
 
 import { BUILTINS, EVENT_FIELDS, FEATURES } from '../facts.js';
 
-const URL_BASE = (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
-const KEY = process.env.LLM_API_KEY || '';
-const MODEL = process.env.LLM_MODEL || 'gpt-4.1-mini';
-const BUDGET_MS = Number(process.env.LLM_TIMEOUT_MS) || 5000; // the request itself has 8 s
+/** The models that are switched on, best first. */
+function models(env = process.env) {
+  const list = [];
+  if (env.LLM_API_KEY) {
+    list.push({ name: 'AI API', url: env.LLM_BASE_URL || 'https://api.openai.com/v1', model: env.LLM_MODEL || 'gpt-4.1-mini', key: env.LLM_API_KEY });
+  }
+  if (env.LOCAL_LLM_URL) {
+    list.push({ name: 'local model', url: env.LOCAL_LLM_URL, model: env.LOCAL_LLM_MODEL || 'qwen2.5:3b', key: null });
+  }
+  return list;
+}
+const budget = () => Number(process.env.LLM_TIMEOUT_MS) || 5000; // the request itself has 8 s
 
-export const llmEnabled = () => KEY !== '';
+export const llmEnabled = () => models().length > 0;
 
 const DECISIONS = ['APPROVE', 'HOLD', 'DECLINE'];
 const REASONS = ['ACCOUNT_TAKEOVER', 'MULE_ACTIVITY', 'SOCIAL_ENGINEERING_SCAM', 'CARD_TESTING', 'DORMANT_REACTIVATION', 'NONE'];
@@ -51,18 +62,19 @@ function validCondition(c, depth = 0) {
 
 const cache = new Map(); // rule text -> promise of a reading
 
-async function ask(text) {
+/** One model's reading of one rule text. Null on any problem, never throws. */
+async function ask({ name, url, model, key }, text) {
   try {
-    const res = await fetch(`${URL_BASE}/chat/completions`, {
+    const res = await fetch(`${url.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${KEY}` },
+      headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) },
       body: JSON.stringify({
-        model: MODEL,
+        model,
         temperature: 0,
         response_format: { type: 'json_object' },
         messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: text }],
       }),
-      signal: AbortSignal.timeout(BUDGET_MS),
+      signal: AbortSignal.timeout(budget()),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const out = JSON.parse((await res.json()).choices[0].message.content);
@@ -71,14 +83,22 @@ async function ask(text) {
     const { decision, reason, freeze } = out.then;
     return { when: out.when, then: { decision, reason, freeze: freeze === true && decision === 'DECLINE' }, stop: out.stop };
   } catch (err) {
-    console.warn('AI fallback failed:', err.message);
-    cache.delete(text);
+    console.warn(`${name} failed:`, err.message);
     return null;
   }
 }
 
-/** Reads one rule text with the model. Null on any problem, never throws. */
+async function askAll(text) {
+  for (const answer of models().map((m) => ask(m, text))) {
+    const rule = await answer;
+    if (rule) return rule;
+  }
+  cache.delete(text); // nobody could help: try again next time
+  return null;
+}
+
+/** Reads one rule text with the first model that gives a valid rule, or null. */
 export function translate(text) {
-  if (!cache.has(text)) cache.set(text, ask(text));
+  if (!cache.has(text)) cache.set(text, askAll(text));
   return cache.get(text);
 }

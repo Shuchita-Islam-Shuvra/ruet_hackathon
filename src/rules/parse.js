@@ -282,7 +282,7 @@ function tidy(node) {
 /**
  * Reads one rule text.
  * @returns {{when: object, then: object, stop: boolean, sure: boolean} | null}
- *   `sure` is false when some word could not be placed; null when nothing fits.
+ *   `sure` is false when some word could not be placed; null when no outcome is said.
  */
 export function parseRule(text) {
   const dict = normalize(text);
@@ -298,7 +298,9 @@ export function parseRule(text) {
     if (node) nodes.push(node);
     if (!node || !read.sure || !grouper.sure || grouper.pos < read.tokens.length) sure = false;
   }
-  if (!nodes.length) return null;
+  // The outcome is clear but the condition is not: that is a fact the table does not
+  // define, so it counts as missing and the rule never matches.
+  if (!nodes.length) return { when: { fact: 'undefined', op: 'eq', value: true }, then: outcome.then, stop: outcome.stop, sure: false };
   return { when: tidy(wrap('all', nodes)), then: outcome.then, stop: outcome.stop, sure };
 }
 

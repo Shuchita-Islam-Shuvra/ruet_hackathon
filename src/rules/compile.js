@@ -27,13 +27,17 @@ function safeParse(text) {
 }
 
 /**
- * @returns the compiled ruleset, or null if some rule cannot be read at all;
+ * @returns the compiled ruleset, or null if none of its rules can be read;
  *   a promise of one of these when the AI fallback has to be asked.
  */
 export function compileRuleset(ruleset) {
   const enabled = (ruleset.rules ?? []).filter((r) => r.enabled !== false);
   const readings = enabled.map((rule) => ({ rule, read: safeParse(rule.text) }));
-  const finish = () => (readings.every((r) => r.read) ? assemble(ruleset, readings) : null);
+  // One unreadable rule must not cost the others: it is left out.
+  const finish = () => {
+    const read = readings.filter((r) => r.read);
+    return read.length || !readings.length ? assemble(ruleset, read) : null;
+  };
 
   const unsure = readings.filter((r) => !r.read?.sure);
   for (const { rule, read } of unsure) {

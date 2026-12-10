@@ -117,10 +117,17 @@ function lookUp(frame) {
     && sameKey(f)
     && !(frame.inc && !f.inc) && !(frame.exc && f.inc));
   if (fits.length <= 1) return fits[0]?.name ?? null;
+  if (frame.keys.size === 0) { // no key was said: the customer's own history, not the device's or the payee's
+    const own = fits.filter((f) => f.key === 'account' || f.key === 'customer');
+    if (own.length) return (own.find((f) => f.inc === frame.inc) ?? own[0]).name;
+  }
   // Twins that differ only in "does this event count": the text says so when it does.
   const twin = fits.filter((f) => f.inc === frame.inc);
   return (twin.length ? twin : fits)[0].name;
 }
+
+// "a card payment of ‹5000 Taka› on a card whose biggest card payment ‹w30› was ‹100›": two phrases in one.
+const WHOSE = /^(.*‹(?:c:|v|eq|neq|in|nin|has)[^›]*›.*?) ?\b(?:(?:on|from|with|by|to|using) )?(?:an?|the|this) (card|device|account|customer|payee)(?: account)? (whose|that|which|where) (.*)$/;
 
 function windowed(text, lists) {
   const win = Number(/‹w(\d+)›/.exec(text)[1]);
@@ -154,6 +161,8 @@ function windowed(text, lists) {
   return { leaves: own.map((o) => leaf(name ?? 'undefined', o)), sure: own.length === 1 && (name !== null || frame.kinds !== '' || UNKNOWABLE.test(text)) };
 }
 
+const OLD_DEVICE = /\b(?:old|previous) (?:device|phone)\b|\b(?:device|phone)\b.*\bbefore (?:the|this|that) change\b/;
+const NEW_DEVICE = /\bnew (?:device|phone)\b|\b(?:device|phone)\b.*\bafter (?:(?:the|this|that|latest|last) )+change\b/;
 const ADDED = /\b(?:added|adding|saved|saving|registered|add)\b/;
 const PAYEE = /\bpayees?\b|\bbeneficiar|\brecipient/;
 
@@ -165,6 +174,7 @@ function pointInTime(text, lists) {
   if ([...text.matchAll(OPS)].length > 1) return null;
   const t = text.replace(OPS, ' ');
   const kinds = sorted((t.match(/‹k[A-Z]+›/g) ?? []).map((k) => k.slice(2, -1)).join(''));
+  if (op.unit !== 'min' && /\bdays?\b.*\bfirst\b/.test(t)) return null; // "the days since the customer first paid the payee of this ‹kT›"
   const minutes = op.unit === 'min' || /\bminutes?\b|\bsince\b|\bhow long ago\b/.test(t);
 
   if (minutes && !/\bmemo\b/.test(t)) {
@@ -189,21 +199,27 @@ function pointInTime(text, lists) {
     return { leaves: [leaf(name, op)], sure: name !== 'undefined' };
   }
   if (kinds === 'P') {
+    if (/\bthis ‹kP›|\b(?:this|the current) event\b/.test(t)) return { leaves: [leaf('event.method', op)], sure: true };
     return { leaves: [leaf('f.last_reset_method', op)], sure: LAST.test(t) };
   }
   if (kinds === 'D') {
     const old = /\bold device\b|\bbefore the change\b/.test(t) && !/\bto\b|\bnew\b/.test(t);
     return { leaves: [leaf(old ? 'undefined' : 'f.new_device', op)], sure: true };
   }
+  if (!kinds && NEW_DEVICE.test(t) && LAST.test(t)) return { leaves: [leaf('f.new_device', op)], sure: true };
   return null;
 }
 
 // ---------------------------------------------------------- current event
 
+const BALANCE = /\bbalance\b|\bstill spend\b|\b(?:left|remaining|available)\b|\b(?:could|can|able to|free to) (?:still )?(?:be )?sp(?:end|ent)\b|\bavailable (?:to spend|money|funds)\b|\bmoney left\b|\bto spend\b/;
+
 // Ordered: the first line that fits names the fact.
 const SUBJECTS = [
+  ['event.old_device_id', OLD_DEVICE],
+  ['event.new_device_id', NEW_DEVICE],
   ['txn.amount_pct_of_monthly_avg', /\bper ?cent(?:age)?\b|‹c:\w+:-?\d+:pct›|%/],
-  ['account.balance', /\bbalance\b|\bstill spend\b|\bleft to spend\b|\bcould (?:still )?spend\b|\bcan (?:still )?spend\b|\bavailable (?:to spend|money|funds)\b|\bmoney left\b/],
+  ['account.balance', BALANCE],
   ['event.counterparty.first_seen', /\bdate\b.*\b(?:first|paid)\b/],
   ['counterparty.first_seen_days', /\bdays?\b.*\b(?:first|paid|payee)\b|\b(?:first|paid|payee)\b.*(?:\bdays?\b|:day›)|‹c:\w+:-?\d+:day›.*\b(?:first|paid|payee)\b/],
   ['event.customer.last_active_days', /\blast (?:been )?active\b|\binactive\b|\blast activity\b|\bbeen active\b|\bdormant\b|\bno activity\b|\bidle\b|\bwas active\b|\bquiet\b|\blast (?:used|touched)\b|\bactive before tonight\b/],
@@ -223,10 +239,10 @@ const SUBJECTS = [
   ['event.entry_mode', /\bentry\b|\bentered\b|\bhow the card\b|\bcard was used\b/],
   ['event.agent_id', /\bagents?\b/],
   ['event.card_id', /\bcard\b/],
-  ['event.old_device_id', /\bold device\b/],
-  ['event.new_device_id', /\bnew device\b/],
   ['event.device_id', /\bdevice\b|\bphone\b/],
   ['event.memo', /\bmemo\b|\bnote\b|\bwrote\b|\bwritten\b|\bmessage\b/],
+  ['event.counterparty.account_id', /\baccount (?:(?:that|which) (?:is|was) )?(?:being paid|paid|receiving)\b|\b(?:go|goes|going|went|sent|paid) (?:in)?to (?:the )?account\b/],
+  ['event.account_id', /\b(?:customer's|sender's|own|sending|paying|source) (?:own )?account\b|\bfrom (?:the )?account\b/],
   ['event.beneficiary.bank', /\b(?:saved|added|beneficiary)\b.*\bbank\b/],
   ['event.beneficiary.name', /\b(?:saved|added|beneficiary)\b.*\bname\b/],
   ['event.beneficiary.account_id', /\b(?:saved|added|beneficiary)\b/],
@@ -259,7 +275,7 @@ function currentEvent(text, lists, values) {
   let t = ` ${text} `.replace(/(‹v\d+›) (‹k[A-Z]+›)/g, '$2 $1');
   const leaves = [];
   // Talk of counts or totals without a window: the phrase was cut short.
-  let sure = !/\b(?:total|altogether|in all|combined|sum|largest|biggest|highest|different|distinct|number of|how many|times)\b|:times›/.test(t);
+  let sure = !/\b(?:total|altogether|in all|combined|sum|largest|biggest|highest|different|distinct|(?:number of|how many)(?! (?:days|minutes))|times)\b|:times›/.test(t);
 
   // Yes/no facts. They carry their own value unless one is said ("whether ... is true").
   const yesNo = (fact, polarity, phrase) => {
@@ -291,7 +307,9 @@ function currentEvent(text, lists, values) {
     if (a && a.index < m.index) m = Object.assign([t.slice(a.index, m.index + m[0].length)], { index: a.index });
     yesNo('txn.geo_is_home', !no, m);
   }
-  if ((m = /\bwhether (?:the )?‹k([LW])›(?: (?:worked|succeeded|was successful))?/.exec(t))) yesNo('event.success', true, m);
+  if ((m = /\bwhether (?:(?:the|this) )?‹k[LW]›(?: (?:worked|succeeded|was successful))?/.exec(t))) yesNo('event.success', true, m);
+  else if ((m = /\b(?:the|this) ‹kL› (?:worked|succeeded|was successful)\b/.exec(t))) yesNo('event.success', true, m);
+  else if ((m = /\b(?:the|this) ‹kL› (?:failed|did not (?:work|succeed)|was (?:not successful|unsuccessful))\b/.exec(t))) yesNo('event.success', false, m);
 
   // What kind of event this is: "it is a transfer", "for card payments".
   const TYPE_IS = /(?:\b(?:it|this|the (?:event|payment|transaction|current event)|event|that|type|kind)\b )?(?:(?:is|being|are|(?:must|should|has to|have to) be) )?(?:(something other than|anything other than|other than|neither|not|none of(?: these)?:?) )?(?:(?:either|one of|any of|any|an?|the|these:?|for|on|by|via|through|some) )*‹k([A-Z]+)›/;
@@ -302,7 +320,11 @@ function currentEvent(text, lists, values) {
     const types = [...new Set([...m[2]].map((c) => TYPE[c]))];
     const node = types.length === 1 ? { fact: 'event.type', op: m[1] ? 'neq' : 'eq', value: types[0] }
       : { fact: 'event.type', op: m[1] ? 'not_in' : 'in', value: types };
-    leaves.unshift(node);
+    // "whether this is a ‹kT› to a new payee" names one fact. Transfers are part of what
+    // that fact means, not a condition of their own: it can be missing on other events.
+    const named = leaves[0] && /\bwhether\b[^‹]*‹kT›/.test(text)
+      && (leaves[0].fact.startsWith('counterparty.') || leaves[0].op === 'is_missing');
+    if (!named) leaves.unshift(node);
     t = `${t.slice(0, m.index)} ${t.slice(m.index + m[0].length)}`;
     t = t.replace(/‹k[A-Z]+›/g, ' ');
     if (/^ *of ‹c/.test(t)) t = ` amount ${t}`;
@@ -323,8 +345,11 @@ function currentEvent(text, lists, values) {
     let fact = enumOf(vals);
     if (fact && /\bmerchant|\bmemo|\bname|\bcity|\bcountry/.test(words)) fact = null;
     const wide = `${before} ${o[0]} ${after}`;
-    fact ??= UNKNOWABLE.test(wide) || /\b(?:number of|how many) (?!days|minutes)/.test(words) ? 'undefined' : null;
+    fact ??= UNKNOWABLE.test(wide) || /(?<!\bsequence )\b(?:number of|how many) (?!days|minutes)/.test(words) ? 'undefined' : null;
+    if ((op.unit === 'tk' || op.unit === '') && /^ (?:taka )?(?:a|per|each|every) month\b/.test(after)) fact ??= 'event.customer.avg_monthly_out';
     if (op.unit === 'day' && /\baccount\b|\bcustomer\b/.test(wide) && /\bold\b|\bopen/.test(wide)) fact ??= 'event.customer.account_age_days';
+    // "has ‹less than 5000 Taka› left to spend": the words after a sum of Taka can name it too.
+    if (op.unit === 'tk' && !/\bamounts?\b/.test(words) && BALANCE.test(after)) fact ??= 'account.balance';
     const able = NUMERIC_OPS.has(op.op) ? SUBJECTS.filter(([f]) => NUMBERS.has(f)) : SUBJECTS;
     fact ??= able.find(([, re]) => re.test(context))?.[0] ?? able.find(([, re]) => re.test(wide))?.[0] ?? null;
     if (!fact && op.unit === '' && leaves.length === 0 && /\b(?:it|this|payment|transaction)\b|^\s*of\b/.test(words)) fact = 'event.amount';
@@ -332,6 +357,8 @@ function currentEvent(text, lists, values) {
     if (fact === 'event.counterparty.account_id' && vals.every((v) => typeof v === 'string' && !/^[A-Z]+-/.test(v)) && vals.length) {
       fact = vals.some((v) => /bank/i.test(v)) ? 'event.counterparty.bank' : 'event.counterparty.name'; // "the payee is at ..."
     }
+    if (!fact && leaves[0]?.fact === 'event.type' && leaves[0].value === 'BILL_PAY' && vals.every((v) => typeof v === 'string')) fact = 'event.biller_category';
+    if (fact === 'event.merchant.id' && /\bin $/.test(before) && vals.every((v) => /^[A-Z]{2}$/.test(v))) fact = 'event.merchant.country'; // 'a merchant in "IN"'
     if (!fact) sure = false;
     leaves.push(leaf(fact ?? 'undefined', op));
     t = t.slice(0, o.index) + ' '.repeat(o[0].length) + t.slice(o.index + o[0].length);
@@ -361,12 +388,22 @@ function hasText(t, lists) {
  * @returns {{leaves: object[], sure: boolean}} no leaves when nothing was recognised
  */
 export function readPhrase(text, { lists, values }, prev = null) {
+  const cut = /‹w\d+›/.test(text) && WHOSE.exec(text);
+  if (cut && !/‹w\d+›/.test(cut[1]) && OP.test(cut[4])) {
+    const [, head, owner, , rest] = cut;
+    const a = readPhrase(head, { lists, values }, prev);
+    const b = readPhrase(`the same ${owner}'s ${rest}`, { lists, values });
+    if (a.sure && b.sure) return { leaves: [...a.leaves, ...b.leaves], sure: true };
+  }
   if (/‹w\d+›/.test(text)) return windowed(text, lists);
   const bare = text.replace(/\b(?:is|are|was|were|it|also|at the same time|still|but|the|taka|minutes?|ago|be|must|that)\b/g, ' ').trim();
   if (prev && new RegExp(`^${OP.source}$`).test(bare)) {
     const o = readOp(OP.exec(bare), lists);
     const own = enumOf(Array.isArray(o.value) ? o.value : [o.value]);
-    return { leaves: [leaf(own ?? prev, o)], sure: true };
+    // "the latest device change was to "D-5" and it was ‹20 minutes ago›": the same event, but its time.
+    const about = FRAMES.find((f) => f.name === prev);
+    const since = o.unit === 'min' && about?.agg === 'last' && FRAMES.find((f) => f.agg === 'since' && f.kinds === about.kinds);
+    return { leaves: [leaf(own ?? (since ? since.name : prev), o)], sure: true };
   }
   const point = pointInTime(text, lists);
   if (point) return point;

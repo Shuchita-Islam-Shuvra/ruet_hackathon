@@ -57,7 +57,8 @@ const SEVERITY = { APPROVE: 0, HOLD: 1, DECLINE: 2 };
 /**
  * Runs a compiled ruleset. The strictest matched decision wins
  * (DECLINE > HOLD > APPROVE); reason codes are the distinct reasons of the
- * matched rules in evaluation order, with NONE only when there is no other.
+ * matched rules that say this winning decision, in evaluation order, with NONE
+ * only when there is no other. (Both confirmed by the organisers.)
  */
 export function runRules(ruleset, getFact) {
   const matched = [];
@@ -71,7 +72,8 @@ export function runRules(ruleset, getFact) {
   }
   let decision = 'APPROVE';
   for (const { then } of matched) if (SEVERITY[then.decision] > SEVERITY[decision]) decision = then.decision;
-  const reasons = [...new Set(matched.map((r) => r.then.reason))].filter((r) => r !== 'NONE');
+  const winners = matched.filter((r) => r.then.decision === decision);
+  const reasons = [...new Set(winners.map((r) => r.then.reason))].filter((r) => r !== 'NONE');
   return {
     decision,
     reasons: reasons.length ? reasons : ['NONE'],

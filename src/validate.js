@@ -170,11 +170,16 @@ export function checkAccounts(event, accounts) {
   }
 }
 
-/** Stable text of a sanitised event: equal texts mean "the same payload". */
-export function fingerprint(value) {
-  if (Array.isArray(value)) return `[${value.map(fingerprint).join(',')}]`;
+/** Equal texts mean "the same payload". A second delivery may carry its own received_at. */
+export function fingerprint({ received_at: _, ...payload }) {
+  return stable(payload);
+}
+
+/** JSON with sorted keys. */
+function stable(value) {
+  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
   if (isObject(value)) {
-    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${fingerprint(value[k])}`).join(',')}}`;
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stable(value[k])}`).join(',')}}`;
   }
   return JSON.stringify(value);
 }

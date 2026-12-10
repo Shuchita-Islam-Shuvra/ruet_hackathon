@@ -1,0 +1,295 @@
+{
+  "about": [
+    "Nights with the exact answer of every event (Problem Statement 7.7, 7.8, 8 and 10). Run by test/response.test.js.",
+    "config: changes to the example SESSION_START of fields.json, where A-1 has 1000000 Taka, A-2 has 5000 and 5 holds an hour are possible.",
+    "steps: `send` is an event type; its example from fields.json is sent with the fields of `set` changed. The example TRANSFER is",
+    "       2000 Taka from A-1 to A-2 by INTERNAL. `minute` is the time after 22:00, if it is not the seq.",
+    "       `lost` uses up a seq without sending anything.",
+    "expect: every field named here must be exactly this. Without `expect` the answer must be the plain ACK.",
+    "The shape of every answer (8.1) is checked as well."
+  ],
+
+  "example_7_8": {
+    "start": {
+      "session_id": "S-014", "seq": 1, "type": "SESSION_START", "ts": "2026-12-10T22:30:00+06:00", "received_at": "2026-12-10T22:30:00+06:00",
+      "config": {
+        "night_start": "2026-12-10T22:30:00+06:00", "night_end": "2026-12-11T04:00:00+06:00", "hold_capacity_per_hour": 5, "gap_timeout_ms": 0,
+        "accounts": [{ "account_id": "A-113", "customer_id": "C-113", "balance": 80000 }],
+        "rules": {
+          "version": "R-1", "default": { "decision": "APPROVE", "reason": "NONE" },
+          "rules": [{ "id": "R-SCAM", "priority": 10, "enabled": true, "text": "If it's a transfer to a payee they have never paid before and the memo contains any of these, ignoring case: \"invest\", \"prize\", hold it as a social engineering scam and keep checking the rest." }]
+        }
+      }
+    },
+    "event": {
+      "session_id": "S-014", "seq": 6, "type": "TRANSFER",
+      "ts": "2026-12-10T23:20:00+06:00", "received_at": "2026-12-10T23:20:03+06:00",
+      "customer": { "id": "C-113", "segment": "SALARIED", "age_band": "26-35", "account_age_days": 1460, "last_active_days": 1, "avg_monthly_out": 30000, "home_geo": "Rajshahi" },
+      "account_id": "A-113", "amount": 15000, "rail": "NPSB",
+      "device_id": "D-ff02", "geo": "Dhaka",
+      "counterparty": { "account_id": "X-771", "bank": "Eastern Bank", "name": "Rakib Traders", "first_seen": null },
+      "memo": "invest bonus"
+    },
+    "expect": {
+      "decision": "HOLD", "reason_codes": ["SOCIAL_ENGINEERING_SCAM"], "matched_rules": ["R-SCAM"], "actions": [],
+      "balance_after": 65000, "facts": { "counterparty.is_new": true }
+    }
+  },
+
+  "nights": [
+    {
+      "name": "8.3 NONE is left out of the reason codes when there is another reason",
+      "rules": [
+        { "id": "R-1", "priority": 10, "enabled": true, "text": "If the amount is 1000 or more, hold it with no fraud reason, and keep checking the rest." },
+        { "id": "R-2", "priority": 20, "enabled": true, "text": "If the amount is 2000 or more, hold it as mule activity, and keep checking the rest." },
+        { "id": "R-3", "priority": 30, "enabled": true, "text": "If the amount is 2000 or more, hold it with no fraud reason, and keep checking the rest." },
+        { "id": "R-4", "priority": 40, "enabled": true, "text": "If the amount is 3000 or more, hold it as an account takeover, and keep checking the rest." }
+      ],
+      "steps": [
+        { "send": "BILL_PAY", "set": { "amount": 1000 }, "expect": { "decision": "HOLD", "reason_codes": ["NONE"], "matched_rules": ["R-1"] } },
+        { "send": "BILL_PAY", "set": { "amount": 2000 }, "expect": { "decision": "HOLD", "reason_codes": ["MULE_ACTIVITY"], "matched_rules": ["R-1", "R-2", "R-3"] } },
+        { "send": "BILL_PAY", "set": { "amount": 3000 }, "expect": { "decision": "HOLD", "reason_codes": ["MULE_ACTIVITY", "ACCOUNT_TAKEOVER"], "matched_rules": ["R-1", "R-2", "R-3", "R-4"] } }
+      ]
+    },
+    {
+      "name": "8.1 every event type answers with its own kind of decision",
+      "steps": [
+        { "send": "LOGIN" },
+        { "send": "DEVICE_CHANGE" },
+        { "send": "SIM_SWAP" },
+        { "send": "PASSWORD_RESET" },
+        { "send": "BENEFICIARY_ADD" },
+        { "send": "ANALYST_VERDICT" },
+        { "send": "RULES_UPDATE" },
+        { "send": "SALARY_CREDIT", "expect": { "decision": "APPROVE", "reason_codes": ["NONE"], "matched_rules": [], "actions": [], "balance_after": 1030000 } },
+        { "send": "REMITTANCE_IN", "expect": { "decision": "APPROVE", "reason_codes": ["NONE"], "matched_rules": [], "actions": [], "balance_after": 1040000 } },
+        { "send": "TRANSFER", "expect": { "decision": "APPROVE", "reason_codes": ["NONE"], "matched_rules": [], "actions": [], "balance_after": 1038000, "facts": {} } },
+        { "send": "MFS_CASHOUT", "expect": { "decision": "APPROVE", "reason_codes": ["NONE"], "matched_rules": [], "actions": [], "balance_after": 1035000, "facts": {} } },
+        { "send": "CARD_TXN", "expect": { "decision": "APPROVE", "reason_codes": ["NONE"], "matched_rules": [], "actions": [], "balance_after": 1034500, "facts": {} } },
+        { "send": "BILL_PAY", "expect": { "decision": "APPROVE", "reason_codes": ["NONE"], "matched_rules": [], "actions": [], "balance_after": 1033000, "facts": {} } },
+        { "send": "SESSION_END" }
+      ]
+    },
+    {
+      "name": "8.1 decision: a rule can approve, hold and decline",
+      "rules": [
+        { "id": "R-D", "priority": 1, "enabled": true, "text": "If the amount is 50000 Taka or more, decline it as mule activity and don't check any further rules." },
+        { "id": "R-H", "priority": 2, "enabled": true, "text": "If the amount is 20000 Taka or more, hold it as mule activity and don't check any further rules." },
+        { "id": "R-A", "priority": 3, "enabled": true, "text": "If the amount is 10000 Taka or more, approve it with no fraud reason and don't check any further rules." }
+      ],
+      "steps": [
+        { "send": "BILL_PAY", "set": { "amount": 50000 }, "expect": { "decision": "DECLINE", "reason_codes": ["MULE_ACTIVITY"], "matched_rules": ["R-D"], "actions": [], "balance_after": 1000000 } },
+        { "send": "BILL_PAY", "set": { "amount": 20000 }, "expect": { "decision": "HOLD", "reason_codes": ["MULE_ACTIVITY"], "matched_rules": ["R-H"], "actions": [], "balance_after": 980000 } },
+        { "send": "BILL_PAY", "set": { "amount": 10000 }, "expect": { "decision": "APPROVE", "reason_codes": ["NONE"], "matched_rules": ["R-A"], "actions": [], "balance_after": 970000 } },
+        { "send": "BILL_PAY", "set": { "amount": 9999 }, "expect": { "decision": "APPROVE", "reason_codes": ["NONE"], "matched_rules": [], "actions": [], "balance_after": 960001 } }
+      ]
+    },
+    {
+      "name": "8.1 reason_codes: every fraud family",
+      "rules": [
+        { "id": "R1", "priority": 1, "enabled": true, "text": "If the kind of bill is \"K1\", decline it as an account takeover and keep checking the rest." },
+        { "id": "R2", "priority": 2, "enabled": true, "text": "If the kind of bill is \"K2\", decline it as mule activity and keep checking the rest." },
+        { "id": "R3", "priority": 3, "enabled": true, "text": "If the kind of bill is \"K3\", decline it as a social engineering scam and keep checking the rest." },
+        { "id": "R4", "priority": 4, "enabled": true, "text": "If the kind of bill is \"K4\", decline it as card testing and keep checking the rest." },
+        { "id": "R5", "priority": 5, "enabled": true, "text": "If the kind of bill is \"K5\", decline it as a dormant reactivation and keep checking the rest." }
+      ],
+      "steps": [
+        { "send": "BILL_PAY", "set": { "biller_category": "K1" }, "expect": { "reason_codes": ["ACCOUNT_TAKEOVER"], "matched_rules": ["R1"] } },
+        { "send": "BILL_PAY", "set": { "biller_category": "K2" }, "expect": { "reason_codes": ["MULE_ACTIVITY"], "matched_rules": ["R2"] } },
+        { "send": "BILL_PAY", "set": { "biller_category": "K3" }, "expect": { "reason_codes": ["SOCIAL_ENGINEERING_SCAM"], "matched_rules": ["R3"] } },
+        { "send": "BILL_PAY", "set": { "biller_category": "K4" }, "expect": { "reason_codes": ["CARD_TESTING"], "matched_rules": ["R4"] } },
+        { "send": "BILL_PAY", "set": { "biller_category": "K5" }, "expect": { "reason_codes": ["DORMANT_REACTIVATION"], "matched_rules": ["R5"] } },
+        { "send": "BILL_PAY", "set": { "biller_category": "K6" }, "expect": { "reason_codes": ["NONE"], "matched_rules": [] } }
+      ]
+    },
+    {
+      "name": "8.1 matched_rules: evaluation order is priority, then id; disabled rules are skipped",
+      "rules": [
+        { "id": "R-C", "priority": 20, "enabled": true, "text": "If the amount is 100 Taka or more, hold it as card testing and keep checking the rest." },
+        { "id": "R-B", "priority": 10, "enabled": true, "text": "If the amount is 100 Taka or more, hold it as mule activity and keep checking the rest." },
+        { "id": "R-OFF", "priority": 1, "enabled": false, "text": "If the amount is 1 Taka or more, decline it as an account takeover, freeze the account, and don't check any further rules." },
+        { "id": "R-A", "priority": 10, "enabled": true, "text": "If the amount is 100 Taka or more, hold it as a social engineering scam and keep checking the rest." }
+      ],
+      "steps": [
+        { "send": "BILL_PAY", "expect": { "decision": "HOLD", "reason_codes": ["SOCIAL_ENGINEERING_SCAM", "MULE_ACTIVITY", "CARD_TESTING"], "matched_rules": ["R-A", "R-B", "R-C"], "actions": [] } }
+      ]
+    },
+    {
+      "name": "8.1 actions: FREEZE, then ACCOUNT_FROZEN for the rest of the night, money still comes in",
+      "rules": [
+        { "id": "R-F", "priority": 1, "enabled": true, "text": "If the amount is 50000 Taka or more, decline it as an account takeover, freeze the account, and don't check any further rules." }
+      ],
+      "steps": [
+        { "send": "TRANSFER", "set": { "amount": 50000 }, "expect": { "decision": "DECLINE", "reason_codes": ["ACCOUNT_TAKEOVER"], "matched_rules": ["R-F"], "actions": [{ "type": "FREEZE", "account_id": "A-1" }], "balance_after": 1000000 } },
+        { "send": "TRANSFER", "expect": { "decision": "DECLINE", "reason_codes": ["ACCOUNT_FROZEN"], "matched_rules": [], "actions": [], "balance_after": 1000000 } },
+        { "send": "MFS_CASHOUT", "expect": { "decision": "DECLINE", "reason_codes": ["ACCOUNT_FROZEN"], "matched_rules": [], "actions": [], "balance_after": 1000000 } },
+        { "send": "CARD_TXN", "expect": { "decision": "DECLINE", "reason_codes": ["ACCOUNT_FROZEN"], "matched_rules": [], "actions": [], "balance_after": 1000000 } },
+        { "send": "BILL_PAY", "set": { "amount": 9000000 }, "expect": { "decision": "DECLINE", "reason_codes": ["ACCOUNT_FROZEN"], "matched_rules": [], "actions": [], "balance_after": 1000000 } },
+        { "send": "SALARY_CREDIT", "expect": { "decision": "APPROVE", "reason_codes": ["NONE"], "balance_after": 1030000 } },
+        { "send": "BILL_PAY", "set": { "account_id": "A-2", "customer.id": "C-2" }, "expect": { "decision": "APPROVE", "reason_codes": ["NONE"], "balance_after": 3500 } }
+      ]
+    },
+    {
+      "name": "8.1 balance_after: debit, credit, reservation, release and capture",
+      "rules": [
+        { "id": "R-H", "priority": 1, "enabled": true, "text": "If the amount is 10000 Taka or more, hold it as mule activity and keep checking the rest." }
+      ],
+      "steps": [
+        { "send": "TRANSFER", "set": { "amount": 10000 }, "expect": { "decision": "HOLD", "balance_after": 990000 } },
+        { "send": "TRANSFER", "set": { "amount": 20000 }, "expect": { "decision": "HOLD", "balance_after": 970000 } },
+        { "send": "BILL_PAY", "set": { "account_id": "A-2", "customer.id": "C-2", "amount": 1 }, "expect": { "balance_after": 4999 } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 2, "verdict": "LEGIT" } },
+        { "send": "BILL_PAY", "set": { "account_id": "A-2", "customer.id": "C-2", "amount": 1 }, "expect": { "balance_after": 14998 } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 3, "verdict": "FRAUD" } },
+        { "send": "BILL_PAY", "set": { "amount": 1 }, "expect": { "balance_after": 989999 } },
+        { "send": "TRANSFER", "set": { "amount": 2000 }, "expect": { "decision": "APPROVE", "balance_after": 987999 } },
+        { "send": "BILL_PAY", "set": { "account_id": "A-2", "customer.id": "C-2", "amount": 1 }, "expect": { "balance_after": 16997 } }
+      ]
+    },
+    {
+      "name": "8.1 facts: all facts of the enabled rules, also behind a stop; null when missing; nothing else",
+      "rules": [
+        { "id": "R1", "priority": 1, "enabled": true, "text": "If the amount is 1 Taka or more, approve it with no fraud reason and don't check any further rules." },
+        { "id": "R2", "priority": 2, "enabled": true, "text": "If the customer's SIM was swapped 60 minutes ago or less and it's a transfer to a payee they have never paid before, hold it as an account takeover and keep checking the rest." },
+        { "id": "R3", "priority": 3, "enabled": false, "text": "If the bank's analysts have confirmed this payee as a fraudster, decline it as mule activity and don't check any further rules." }
+      ],
+      "steps": [
+        { "send": "TRANSFER", "minute": 1, "expect": { "matched_rules": ["R1"], "facts": { "f.mins_since_sim_swap": null, "counterparty.is_new": false } } },
+        { "send": "SIM_SWAP", "minute": 2 },
+        { "send": "TRANSFER", "minute": 12, "set": { "counterparty.first_seen": null }, "expect": { "matched_rules": ["R1"], "facts": { "f.mins_since_sim_swap": 10, "counterparty.is_new": true } } },
+        { "send": "BILL_PAY", "minute": 13, "expect": { "matched_rules": ["R1"], "facts": { "f.mins_since_sim_swap": 11, "counterparty.is_new": null } } }
+      ]
+    },
+    {
+      "name": "7.7 accounts: each account starts with its own opening balance and cannot go below zero",
+      "config": { "accounts": [{ "account_id": "A-1", "customer_id": "C-1", "balance": 700 }, { "account_id": "A-2", "customer_id": "C-2", "balance": 0 }] },
+      "steps": [
+        { "send": "BILL_PAY", "set": { "amount": 701 }, "expect": { "decision": "DECLINE", "reason_codes": ["INSUFFICIENT_FUNDS"], "matched_rules": [], "actions": [], "balance_after": 700 } },
+        { "send": "BILL_PAY", "set": { "account_id": "A-2", "customer.id": "C-2", "amount": 1 }, "expect": { "decision": "DECLINE", "reason_codes": ["INSUFFICIENT_FUNDS"], "matched_rules": [], "actions": [], "balance_after": 0 } },
+        { "send": "BILL_PAY", "set": { "amount": 700 }, "expect": { "decision": "APPROVE", "reason_codes": ["NONE"], "balance_after": 0 } }
+      ]
+    },
+    {
+      "name": "7.7 hold_capacity_per_hour: counted by the clock hour, not given back by a verdict",
+      "config": { "hold_capacity_per_hour": 1 },
+      "rules": [
+        { "id": "R-H", "priority": 1, "enabled": true, "text": "If the amount is 10000 Taka or more, hold it as mule activity and keep checking the rest." }
+      ],
+      "steps": [
+        { "send": "BILL_PAY", "minute": 50, "set": { "amount": 10000 }, "expect": { "decision": "HOLD", "reason_codes": ["MULE_ACTIVITY"], "balance_after": 990000 } },
+        { "send": "BILL_PAY", "minute": 52, "set": { "amount": 10000 }, "expect": { "decision": "APPROVE", "reason_codes": ["HOLD_CAPACITY_EXCEEDED"], "matched_rules": ["R-H"], "actions": [], "balance_after": 980000 } },
+        { "send": "ANALYST_VERDICT", "minute": 54, "set": { "ref_seq": 2, "verdict": "FRAUD" } },
+        { "send": "BILL_PAY", "minute": 59, "set": { "amount": 10000 }, "expect": { "decision": "APPROVE", "reason_codes": ["HOLD_CAPACITY_EXCEEDED"], "matched_rules": ["R-H"], "balance_after": 980000 } },
+        { "send": "BILL_PAY", "minute": 60, "set": { "amount": 10000 }, "expect": { "decision": "HOLD", "reason_codes": ["MULE_ACTIVITY"], "balance_after": 970000 } },
+        { "send": "BILL_PAY", "minute": 120, "set": { "amount": 10000 }, "expect": { "decision": "HOLD", "reason_codes": ["MULE_ACTIVITY"], "balance_after": 960000 } }
+      ]
+    },
+    {
+      "name": "7.7 hold_capacity_per_hour: with 0 nothing can be held",
+      "config": { "hold_capacity_per_hour": 0 },
+      "rules": [
+        { "id": "R-H", "priority": 1, "enabled": true, "text": "If the amount is 10000 Taka or more, hold it as mule activity and keep checking the rest." }
+      ],
+      "steps": [
+        { "send": "BILL_PAY", "set": { "amount": 10000 }, "expect": { "decision": "APPROVE", "reason_codes": ["HOLD_CAPACITY_EXCEEDED"], "matched_rules": ["R-H"], "actions": [], "balance_after": 990000 } }
+      ]
+    },
+    {
+      "name": "7.7 rules: in force from the start until a RULES_UPDATE replaces all of them",
+      "rules": [
+        { "id": "R-OLD", "priority": 1, "enabled": true, "text": "If the amount is 1000 Taka or more, decline it as mule activity and don't check any further rules." }
+      ],
+      "steps": [
+        { "send": "BILL_PAY", "expect": { "decision": "DECLINE", "matched_rules": ["R-OLD"] } },
+        {
+          "send": "RULES_UPDATE",
+          "set": { "rules.rules": [{ "id": "R-NEW", "priority": 1, "enabled": true, "text": "If the kind of bill is \"INTERNET\", hold it as card testing and keep checking the rest." }] }
+        },
+        { "send": "BILL_PAY", "expect": { "decision": "APPROVE", "matched_rules": [] } },
+        { "send": "BILL_PAY", "set": { "biller_category": "INTERNET" }, "expect": { "decision": "HOLD", "reason_codes": ["CARD_TESTING"], "matched_rules": ["R-NEW"] } }
+      ]
+    },
+    {
+      "name": "7.7 rules: the default answers when no rule matches",
+      "config": { "rules.default": { "decision": "DECLINE", "reason": "MULE_ACTIVITY" } },
+      "steps": [
+        { "send": "BILL_PAY", "expect": { "decision": "DECLINE", "reason_codes": ["MULE_ACTIVITY"], "matched_rules": [], "actions": [], "balance_after": 1000000 } }
+      ]
+    },
+    {
+      "name": "10.2 pipeline: funds are checked before the rules, so no rule can freeze an account that cannot pay",
+      "rules": [{ "id": "R-F", "priority": 20, "enabled": true, "text": "If the amount is 50000 Taka or more, decline it as an account takeover, freeze the account, and don't check any further rules." }],
+      "steps": [
+        { "send": "BILL_PAY", "set": { "amount": 1000001 }, "expect": { "decision": "DECLINE", "reason_codes": ["INSUFFICIENT_FUNDS"], "matched_rules": [], "actions": [], "balance_after": 1000000 } },
+        { "send": "BILL_PAY", "expect": { "decision": "APPROVE", "balance_after": 998500 } }
+      ]
+    },
+    {
+      "name": "10.2 pipeline: a HOLD rule and a freezing DECLINE rule both match; no hold capacity is used",
+      "config": { "hold_capacity_per_hour": 1 },
+      "rules": [{ "id": "R-H", "priority": 10, "enabled": true, "text": "If the amount is 10000 Taka or more, hold it as mule activity and keep checking the rest." }, { "id": "R-F", "priority": 20, "enabled": true, "text": "If the amount is 50000 Taka or more, decline it as an account takeover, freeze the account, and don't check any further rules." }],
+      "steps": [
+        { "send": "BILL_PAY", "set": { "amount": 50000 }, "expect": { "decision": "DECLINE", "reason_codes": ["ACCOUNT_TAKEOVER"], "matched_rules": ["R-H", "R-F"], "actions": [{ "type": "FREEZE", "account_id": "A-1" }], "balance_after": 1000000 } },
+        { "send": "SALARY_CREDIT", "set": { "account_id": "A-2", "customer.id": "C-2", "amount": 10000 }, "expect": { "balance_after": 15000 } },
+        { "send": "BILL_PAY", "set": { "account_id": "A-2", "customer.id": "C-2", "amount": 10000 }, "expect": { "decision": "HOLD", "reason_codes": ["MULE_ACTIVITY"], "balance_after": 5000 } }
+      ]
+    },
+    {
+      "name": "10.4 a verdict moves no money on an approved, declined, resolved, lost, future or non-money event",
+      "config": { "gap_timeout_ms": 50 },
+      "rules": [{ "id": "R-H", "priority": 10, "enabled": true, "text": "If the amount is 10000 Taka or more, hold it as mule activity and keep checking the rest." }, { "id": "R-F", "priority": 20, "enabled": true, "text": "If the amount is 50000 Taka or more, decline it as an account takeover, freeze the account, and don't check any further rules." }],
+      "steps": [
+        { "send": "BILL_PAY", "expect": { "decision": "APPROVE", "balance_after": 998500 } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 2, "verdict": "FRAUD" } },
+        { "send": "BILL_PAY", "set": { "amount": 10000 }, "expect": { "decision": "HOLD", "balance_after": 988500 } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 4, "verdict": "LEGIT" } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 4, "verdict": "FRAUD" } },
+        { "send": "LOGIN" },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 7, "verdict": "FRAUD" } },
+        { "lost": true },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 9, "verdict": "FRAUD" } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 12, "verdict": "FRAUD" } },
+        { "send": "BILL_PAY", "set": { "amount": 10000 }, "expect": { "decision": "HOLD", "balance_after": 978500 } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 12, "verdict": "FRAUD" } },
+        { "send": "BILL_PAY", "set": { "amount": 50000 }, "expect": { "decision": "DECLINE", "balance_after": 988500 } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 14, "verdict": "FRAUD" } },
+        { "send": "SALARY_CREDIT", "set": { "amount": 1 }, "expect": { "balance_after": 988501 } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 16, "verdict": "FRAUD" } },
+        { "send": "SALARY_CREDIT", "set": { "amount": 1 }, "expect": { "balance_after": 988502 } }
+      ]
+    },
+    {
+      "name": "10.4 a FRAUD verdict marks the payee whatever was decided, for every customer; LEGIT marks nobody",
+      "rules": [{ "id": "R-KNOWN", "priority": 5, "enabled": true, "text": "If the bank's analysts have confirmed this payee as a fraudster, decline it as mule activity and don't check any further rules." }, { "id": "R-H", "priority": 10, "enabled": true, "text": "If the amount is 10000 Taka or more, hold it as mule activity and keep checking the rest." }, { "id": "R-F", "priority": 20, "enabled": true, "text": "If the amount is 50000 Taka or more, decline it as an account takeover, freeze the account, and don't check any further rules." }],
+      "steps": [
+        { "send": "TRANSFER", "set": { "rail": "NPSB", "counterparty.account_id": "X-1" }, "expect": { "decision": "APPROVE", "balance_after": 998000, "facts": { "counterparty.confirmed_fraud": false } } },
+        { "send": "TRANSFER", "set": { "rail": "NPSB", "counterparty.account_id": "X-2", "amount": 10000 }, "expect": { "decision": "HOLD", "balance_after": 988000 } },
+        { "send": "TRANSFER", "set": { "rail": "NPSB", "counterparty.account_id": "X-3", "amount": 50000 }, "expect": { "decision": "DECLINE", "actions": [{ "type": "FREEZE", "account_id": "A-1" }], "balance_after": 988000 } },
+        { "send": "TRANSFER", "set": { "rail": "NPSB", "counterparty.account_id": "X-4" }, "expect": { "decision": "DECLINE", "reason_codes": ["ACCOUNT_FROZEN"], "balance_after": 988000 } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 2, "verdict": "FRAUD" } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 3, "verdict": "FRAUD" } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 4, "verdict": "FRAUD" } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 5, "verdict": "FRAUD" } },
+        { "send": "SALARY_CREDIT", "set": { "amount": 1 }, "expect": { "balance_after": 998001 } },
+        { "send": "TRANSFER", "set": { "account_id": "A-2", "customer.id": "C-2", "rail": "NPSB", "counterparty.account_id": "X-1", "amount": 10 }, "expect": { "decision": "DECLINE", "matched_rules": ["R-KNOWN"], "facts": { "counterparty.confirmed_fraud": true }, "balance_after": 5000 } },
+        { "send": "TRANSFER", "set": { "account_id": "A-2", "customer.id": "C-2", "rail": "NPSB", "counterparty.account_id": "X-2", "amount": 10 }, "expect": { "decision": "DECLINE", "matched_rules": ["R-KNOWN"] } },
+        { "send": "TRANSFER", "set": { "account_id": "A-2", "customer.id": "C-2", "rail": "NPSB", "counterparty.account_id": "X-3", "amount": 10 }, "expect": { "decision": "DECLINE", "matched_rules": ["R-KNOWN"] } },
+        { "send": "TRANSFER", "set": { "account_id": "A-2", "customer.id": "C-2", "rail": "NPSB", "counterparty.account_id": "X-4", "amount": 10 }, "expect": { "decision": "DECLINE", "matched_rules": ["R-KNOWN"] } },
+        { "send": "TRANSFER", "set": { "account_id": "A-2", "customer.id": "C-2", "rail": "NPSB", "counterparty.account_id": "X-5", "amount": 10 }, "expect": { "decision": "APPROVE", "matched_rules": [], "balance_after": 4990 } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 15, "verdict": "LEGIT" } },
+        { "send": "TRANSFER", "set": { "account_id": "A-2", "customer.id": "C-2", "rail": "NPSB", "counterparty.account_id": "X-5", "amount": 10 }, "expect": { "decision": "APPROVE", "facts": { "counterparty.confirmed_fraud": false }, "balance_after": 4980 } }
+      ]
+    },
+    {
+      "name": "10.5 a frozen account still receives an INTERNAL transfer, and neither a verdict nor new rules unfreeze it",
+      "rules": [{ "id": "R-F", "priority": 20, "enabled": true, "text": "If the amount is 50000 Taka or more, decline it as an account takeover, freeze the account, and don't check any further rules." }],
+      "steps": [
+        { "send": "TRANSFER", "set": { "amount": 50000 }, "expect": { "decision": "DECLINE", "actions": [{ "type": "FREEZE", "account_id": "A-1" }] } },
+        { "send": "TRANSFER", "set": { "account_id": "A-2", "customer.id": "C-2", "counterparty.account_id": "A-1", "amount": 1000 }, "expect": { "decision": "APPROVE", "balance_after": 4000 } },
+        { "send": "ANALYST_VERDICT", "set": { "ref_seq": 2, "verdict": "LEGIT" } },
+        { "send": "RULES_UPDATE" },
+        { "send": "BILL_PAY", "minute": 300, "expect": { "decision": "DECLINE", "reason_codes": ["ACCOUNT_FROZEN"], "matched_rules": [], "actions": [], "balance_after": 1001000 } }
+      ]
+    }
+  ]
+}

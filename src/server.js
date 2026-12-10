@@ -1,14 +1,16 @@
-// HTTP layer: GET /health and POST /decide. No framework, no dependencies.
+// HTTP layer: GET /health and POST /decide, plus the documentation pages.
+// No framework, no dependencies.
 
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { ApiError, parseEvent } from './validate.js';
 import { SessionStore } from './session.js';
 import { compileRuleset } from './rules/compile.js';
+import { DOCS } from './docs.js';
 
-function send(res, status, text) {
+function send(res, status, text, type = 'application/json; charset=utf-8') {
   res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
+    'content-type': type,
     'content-length': Buffer.byteLength(text),
   });
   res.end(text);
@@ -26,7 +28,10 @@ export function createServer({ compile = compileRuleset } = {}) {
     const path = req.url.split('?')[0].replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1');
     try {
       if (path === '/health' || path === '/') return send(res, 200, '{"status":"ok"}');
-      if (path !== '/decide') return send(res, 404, '{"error":"NOT_FOUND"}');
+      if (path !== '/decide') {
+        const page = req.method === 'GET' && DOCS.get(path);
+        return page ? send(res, 200, page.text, page.type) : send(res, 404, '{"error":"NOT_FOUND"}');
+      }
       if (req.method !== 'POST') return send(res, 405, '{"error":"METHOD_NOT_ALLOWED"}');
       const { status, text } = await store.submit(parseEvent(await readBody(req)));
       return send(res, status, text);

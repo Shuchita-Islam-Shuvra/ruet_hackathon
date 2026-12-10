@@ -9,9 +9,11 @@ import { CORPUS as B } from './corpus2.js';
 import { CORPUS as C } from './corpus3.js';
 import { CORPUS as D } from './corpus4.js';
 import { CORPUS as E } from './corpus5.js';
+import { CORPUS as F } from './corpus6.js';
+import { CORPUS as G } from './corpus7.js';
 
 test('every spoken rule of the corpus means what it should', async (t) => {
-  for (const { text, when, then } of [...A, ...B, ...C, ...D, ...E]) {
+  for (const { text, when, then } of [...A, ...B, ...C, ...D, ...E, ...F, ...G]) {
     await t.test(text.slice(0, 80), () => {
       const r = parseRule(text);
       assert.ok(r, 'not understood');
@@ -58,4 +60,25 @@ test('rules run by priority, then id by code point; disabled rules are skipped',
   assert.equal(r.decision, 'HOLD');
   assert.deepEqual(r.reasons, ['MULE_ACTIVITY']);
   assert.deepEqual(r.matched, ['B', 'b', 'a']);
+});
+
+test('the strictest decision wins and only its own rules give reasons', () => {
+  const rule = (id, decision, reason) => ({ id, when: { all: [] }, then: { decision, reason, freeze: false }, stop: false });
+  const run = (...rules) => runRules({ default: { decision: 'APPROVE', reason: 'NONE' }, rules }, () => null);
+  const r = run(rule('1', 'HOLD', 'MULE_ACTIVITY'), rule('2', 'DECLINE', 'CARD_TESTING'), rule('3', 'APPROVE', 'NONE'),
+    rule('4', 'DECLINE', 'ACCOUNT_TAKEOVER'), rule('5', 'DECLINE', 'CARD_TESTING'));
+  assert.equal(r.decision, 'DECLINE');
+  assert.deepEqual(r.reasons, ['CARD_TESTING', 'ACCOUNT_TAKEOVER']);
+  assert.deepEqual(r.matched, ['1', '2', '3', '4', '5']);
+  // A winning rule without a fraud reason does not borrow one from a weaker rule.
+  assert.deepEqual(run(rule('1', 'HOLD', 'MULE_ACTIVITY'), rule('2', 'DECLINE', 'NONE')).reasons, ['NONE']);
+});
+
+test('NONE is left out when the same decision also has a fraud reason', () => {
+  const rule = (id, reason, decision = 'HOLD') => ({ id, when: { all: [] }, then: { decision, reason, freeze: false }, stop: false });
+  const reasons = (...rules) => runRules({ default: { decision: 'APPROVE', reason: 'NONE' }, rules }, () => null).reasons;
+  assert.deepEqual(reasons(rule('1', 'NONE'), rule('2', 'MULE_ACTIVITY')), ['MULE_ACTIVITY']);
+  assert.deepEqual(reasons(rule('1', 'MULE_ACTIVITY'), rule('2', 'NONE')), ['MULE_ACTIVITY']);
+  assert.deepEqual(reasons(rule('1', 'CARD_TESTING'), rule('2', 'NONE'), rule('3', 'ACCOUNT_TAKEOVER')), ['CARD_TESTING', 'ACCOUNT_TAKEOVER']);
+  assert.deepEqual(reasons(rule('1', 'NONE'), rule('2', 'NONE')), ['NONE']);
 });

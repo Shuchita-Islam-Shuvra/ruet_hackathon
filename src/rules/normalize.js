@@ -26,7 +26,8 @@ const SEGMENTS = {
 };
 const RAILS = { NPSB: /\bnpsb\b/g, BEFTN: /\bbeftn\b/g, RTGS: /\brtgs\b/g, INTERNAL: /\binternal\b/g };
 const ENTRY = { POS: /\bpos\b|\bpoints?[- ]of[- ]sale\b/g, ONLINE: /\bonline\b/g };
-const VERDICTS = { LEGIT: /\blegit(?:imate)?\b/g };
+const VERDICTS = { LEGIT: /\blegit(?:imate)?\b/g, FRAUD: /(?<=\bverdicts?\b[^.;:]{0,60}?)\bfraud\b(?! reason)/g };
+const FRAUD_VERDICT = /\b(?:(?:there (?:was|is|has been|had been)|(?:the )?(?:bank's )?analysts? (?:(?:has|have|had|already) )*(?:gave|given|returned|reached|issued)) )?(?:an? |the )?(?:analysts?'? )?fraud verdict (?:on|for|about|against) (?:an? |any |some )?(?:(?:earlier|previous|past) )?transfers? to (?:(?:this|the|that|same) )+payee\b/g;
 
 const MIN = '(?:minutes?|mins?)';
 const N = '(-?\\d+)';
@@ -42,15 +43,16 @@ const unitOf = (u) => {
 };
 
 // Event kinds. F = failed login, W = login that worked, the rest are event types.
+// A captured group ("by the same customer") is kept: it names the key.
 const KINDS = [
   ['F', /\b(?:failed|unsuccessful|failing|rejected) (?:attempts? (?:to log ?in|at logging in)|(?:log|sign)[- ]?in(?:s| attempts?| tries)?|attempts? to sign in)\b/g],
   ['F', /\b(?:failed|fails|fail|unable|failing) to (?:log|sign) ?in\b/g],
   ['F', /\b(?:log|sign)[- ]?in failures?\b/g],
-  ['F', /\b(?:log|sign)[- ]?in(?:s| attempts?)?(?: by [a-z' ]{3,30}?)? (?:that|which) (?:(?:has|have) )?(?:failed|did not (?:work|succeed)|didn't (?:work|succeed)|were (?:unsuccessful|not successful)|was (?:unsuccessful|not successful))\b/g],
+  ['F', /\b(?:log|sign)[- ]?in(?:s| attempts?)?( (?:by|on|from|with) [a-z' ]{3,30}?)? (?:that|which) (?:(?:has|have) )?(?:failed|did not (?:work|succeed)|didn't (?:work|succeed)|were (?:unsuccessful|not successful)|was (?:unsuccessful|not successful))\b/g],
   ['W', /\b(?:successful|succeeding|working) (?:log|sign)[- ]?in(?:s| attempts?)?\b/g],
   ['W', /\b(?:successfully|last successfully) (?:logged|signed) in\b/g],
   ['W', /\b(?:logged|signed) in (?:successfully|with success)\b/g],
-  ['W', /\b(?:log|sign)[- ]?in(?:s| attempts?)?(?: by [a-z' ]{3,30}?)? (?:that|which) (?:(?:has|have) )?(?:worked|succeeded|(?:was|were) successful)\b/g],
+  ['W', /\b(?:log|sign)[- ]?in(?:s| attempts?)?( (?:by|on|from|with) [a-z' ]{3,30}?)? (?:that|which) (?:(?:has|have) )?(?:worked|succeeded|(?:was|were) successful)\b/g],
   ['S', /\bsim(?:[- ]card)?(?: (?:was|got|has been|had been|is|were))?(?: (?:last|most recently|latest|recently))? (?:swapped|replaced|changed|swap(?:s)?|replacements?|changes?)\b/g],
   ['S', /\b(?:swapped|replaced|changed|swap of|replacement of) (?:the|their|his|her|this)? ?(?:customer's )?sim(?:[- ]card)?\b/g],
   ['P', /\bpassword[- ]resets?\b/g],
@@ -64,6 +66,7 @@ const KINDS = [
   ['D', /\bdevice (?:was|got|has been|had been|is) (?:last |most recently |recently )?(?:changed|switched|replaced|swapped)\b/g],
   ['D', /\b(?:last |most recently )?(?:changed|switched|swapped) (?:the |their |his |her )?(?:devices?|phones?)\b/g],
   ['D', /\bmoved (?:the |their |this )?accounts? (?:from (?:an|the|their) old device )?(?:on)?to a(?:nother| new| different)? ?(?:device|one)\b/g],
+  ['D', /\b(?:moved|switched|changed) (?:over )?to a(?:nother| new| different) (?:device|phone)\b/g],
   ['N', /\bbeneficiary[- ]adds?\b/g],
   ['T', /\b(?:money |bank |fund |outgoing )?transfers?\b/g],
   ['M', /\b(?:mfs |mobile(?: financial services?| money| banking)? |agent )?cash(?:[- ]?outs?\b|ed out\b)/g],
@@ -101,6 +104,7 @@ export function normalize(source) {
     .replace(/\bhaven't\b/g, 'have not').replace(/\bthey've\b/g, 'they have').replace(/\bdoesn't\b/g, 'does not')
     .replace(/\bthey're\b/g, 'they are').replace(/\baren't\b/g, 'are not').replace(/\bdidn't\b/g, 'did not')
     .replace(/\b(was|were|is|has|have|had|been)(?: (?:also|just|recently|then))+\b/g, '$1')
+    .replace(/\b(?:(?:calendar|whole|full|complete)[ -])+(?=(?:days?|minutes?|mins?)\b)/g, '')
     .replace(/\b(city|town|place) (?:or|and) (?:district|area|city|town)\b/g, 'city')
     .replace(/\b(gas|electricity|water)[, ]+(?:or )?(?:gas|electricity|water)[^()]*?(?=\))/g, '');
 
@@ -111,6 +115,9 @@ export function normalize(source) {
     .replace(new RegExp(`\\b(?:(?:at least )?one|any(?: one)?|either)(?: of)? an empty${CONDITIONS}${GIVES}`, 'g'), '‹none:any›');
 
   s = s.replace(/\b(?:(?:it|this) (?:is|would be|will be) )?the first time (?:(?:that|ever) )?(?:the|this) customer (?:(?:has|is|ever) )*(?:pays?|paid|paying|sends? money to) (?:them|(?:this|the|that) (?:payee|person|account)|it)\b/g, 'the payee is new');
+
+  // The table's own words for a confirmed fraudster.
+  s = s.replace(FRAUD_VERDICT, 'the payee is a confirmed fraudster');
 
   // Literals whose type is named: the number 1, the string "7000", the boolean true.
   s = s.replace(/\bthe (?:whole )?(?:number|integer|numeric value) (-?\d+)(?! or (?:more|less|fewer))/g, (_, n) => value('number', Number(n)))
@@ -139,7 +146,7 @@ export function normalize(source) {
   s = s.replace(/\b(?:it (?:is|must|should) not (?:be )?(?:the case|true)(?: that)?|it is false that|not the case that)\b/g, '‹not›');
 
   // Event kinds, then lists of kinds.
-  for (const [kind, re] of KINDS) s = s.replace(re, `‹k${kind}›`);
+  for (const [kind, re] of KINDS) s = s.replace(re, (_, kept) => `‹k${kind}›${typeof kept === 'string' ? kept : ''}`);
   s = s.replace(/\blog in or (?:to )?(?:send|make|do) (?:an? )?‹kT›/g, '‹kLT›')
     .replace(/\blog in or (?:to )?(?:transfer|send) money\b/g, '‹kLT›');
   const join = new RegExp(`${K}(?:,? (?:or|and) |, )(?:(?:the|an?|any|made|sent|did|had|doing|making|sending|a) )*${K}(?=[^a-z]|$)`);
@@ -178,6 +185,7 @@ export function normalize(source) {
 
   // Windows, and whether this event counts.
   s = s.replace(new RegExp(`\\bup to and including ${THIS}`, 'g'), 'before this one ‹inc›')
+    .replace(/[,(]* ?\b(?:plus|together with|along with) (?:this|the current) (?:one|event|payment|transaction|‹k[A-Z]+›)(?: itself)?\)?/g, ' ‹inc› ')
     .replace(new RegExp(`[,(]* ?\\b(?:not counting|not including|excluding|without counting|leaving out|but not|except)(?: the)? ${THIS}\\)?`, 'g'), ' ‹exc› ')
     .replace(new RegExp(`[,(]* ?\\b(?:(?:and )?(?:also )?(?:counting|including|count|include|with) )${THIS}(?: (?:too|as well|included|counted|also|in))*\\)?`, 'g'), ' ‹inc› ')
     .replace(new RegExp(`[,(]* ?(?:and )?${THIS} (?:is |being )?(?:also )?(?:counts?|counted|included|not counted|not included|excluded|does not count|itself counts?)(?: (?:too|as well|if it qualifies))*\\)?`, 'g'),

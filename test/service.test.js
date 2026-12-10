@@ -79,7 +79,8 @@ test('duplicates repeat the first answer, also after a rules update', async () =
   const first = await post(pay);
   assert.equal(first.body.decision, 'APPROVE');
   await post(n.make('RULES_UPDATE', { rules: n.ruleset(['If the amount is 1 or more, decline it as mule activity and don\'t check any further rules.']) }));
-  const again = await Promise.all([post(pay), post({ ...pay, extra: 'ignored' })]);
+  const again = await Promise.all([post(pay), post({ ...pay, extra: 'ignored' }),
+    post({ ...pay, received_at: '2026-12-10T23:59:59+06:00' })]); // only received_at may differ
   for (const a of again) assert.equal(a.text, first.text);
   assert.deepEqual((await post({ ...pay, amount: 5001 })).body, { error: 'PAYLOAD_MISMATCH' });
   const next = await post(n.transfer(10));
@@ -92,7 +93,7 @@ test('duplicates that arrive while the event still waits get one answer', async 
   const n = await open();
   const a = n.transfer(100);
   const b = n.transfer(200);
-  const early = [post(b), post(b), post(b)];
+  const early = [post(b), post(b), post({ ...b, received_at: '2026-12-10T23:59:59+06:00' })];
   await sleep(50);
   assert.equal((await post({ ...b, amount: 201 })).status, 409);
   assert.equal((await post(a)).body.balance_after, 99900);
@@ -214,6 +215,19 @@ test('undocumented fields never become facts', async () => {
   }));
   assert.equal(r.body.decision, 'APPROVE');
   assert.deepEqual(r.body.facts, { 'txn.geo_is_home': null });
+});
+
+test('one unreadable rule does not cost the others', async () => {
+  const n = await open();
+  const update = n.make('RULES_UPDATE', {
+    rules: n.ruleset(['Lorem ipsum.', 'If the amount is 5000 or more, hold it as mule activity and keep checking the rest.']),
+  });
+  assert.deepEqual((await post(update)).body, ACK);
+  assert.deepEqual((await post(n.transfer(5000))).body.matched_rules, ['R2']);
+  // A clear outcome with a condition nobody can place: a missing fact, so it never matches.
+  const vague = n.make('RULES_UPDATE', { rules: n.ruleset(['If the stars look odd tonight, decline it as mule activity and don\'t check any further rules.']) });
+  assert.deepEqual((await post(vague)).body, ACK);
+  assert.equal((await post(n.transfer(10))).body.decision, 'APPROVE');
 });
 
 test('a ruleset that cannot be read answers 422 and the night goes on', async () => {

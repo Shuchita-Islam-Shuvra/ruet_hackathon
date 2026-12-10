@@ -94,7 +94,7 @@ export function splitOutcome(text) {
       header = '';
     } else if (/\b(?:these|following|things?|conditions?)\b/.test(part)) {
       header = `${part}: `; // "If any one of these is true, hold it ...: A; B; or C"
-    } else if (/\bpaid\b|\bpayee|\bhome\b|\bfraudster/.test(part)) {
+    } else if (/\bpaid\b|\bpayee|\b(?:home|usual)\b|\bfraudster/.test(part)) {
       conditions.push(header + part); // a yes/no fact has no token of its own
       header = '';
     } else if (part.split(' ').length > 4) {
