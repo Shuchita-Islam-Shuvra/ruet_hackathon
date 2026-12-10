@@ -7,9 +7,9 @@ balance right, compiles fraud rules that arrive as spoken English, and answers e
 
 | | |
 |---|---|
-| Live URL | _add your URL_ |
+| Live URL | <https://ruet-hackathon-dgp5.onrender.com> |
 | Endpoints | `GET /health`, `POST /decide` |
-| API documentation | `GET /docs` (Swagger UI), `GET /openapi.json` (OpenAPI 3.0) |
+| API documentation | [Swagger UI](https://ruet-hackathon-dgp5.onrender.com/docs) at `GET /docs`, [OpenAPI 3.0](https://ruet-hackathon-dgp5.onrender.com/openapi.json) at `GET /openapi.json` |
 | Team | _add team name and members_ |
 
 ## Run it
